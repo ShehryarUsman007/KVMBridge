@@ -47,6 +47,11 @@ GNOME on Wayland; see [Linux/README.md](Linux/README.md) and
 [Windows/README.md](Windows/README.md) for what each system needs and asks
 for on first start.
 
+All computers need a version from after 1.0.0. These use connection
+protocol 3 and can't connect to 1.0.0 or older (protocol 2 and earlier),
+which shows up as "runs an incompatible version". Update every computer
+together.
+
 ## Getting started
 
 1. **Pair.** Open **Devices** and click **Search**. Click **Pair** next to
