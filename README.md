@@ -98,8 +98,9 @@ files in the `configs` folder next to the settings; the page shows where.
 ### Sleep
 
 **Settings → Sleep → Keep the computers awake** (on by default) stops a
-computer from going to sleep on its own while it is connected to the
-others, so it stays reachable. Its screen can still turn off and lock.
+computer from going to sleep, and its screen from turning off or locking,
+on its own while it is connected to the others, so the keyboard and mouse
+keep working on it. You can still lock it or put it to sleep yourself.
 
 ### The on/off switch
 

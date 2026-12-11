@@ -411,7 +411,7 @@ export function SettingsPage() {
         </h2>
         <Toggle
           label="Keep the computers awake"
-          hint={`While a computer is connected to the others, it doesn't go to sleep on its own, so it stays reachable. Its screen can still turn off and lock. ${
+          hint={`While a computer is connected to the others, it doesn't go to sleep and its screen doesn't turn off or lock on its own, so the keyboard and mouse keep working on it. ${
             snap.keep_awake ? "This computer is being kept awake now." : "This computer can sleep now."
           }`}
           checked={s.keep_awake}

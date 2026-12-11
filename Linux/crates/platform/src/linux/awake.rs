@@ -1,11 +1,13 @@
-//! Keeping the computer awake. Two blocks are held while it is wanted:
+//! Keeping the computer awake, screen included: a turned-off or locked
+//! screen stops input sharing. Two blocks are held while it is wanted:
 //!
 //! * systemd-logind's "sleep" and "idle" inhibitor, which stops the system
 //!   from suspending;
-//! * the desktop portal's Inhibit request (freedesktop standard), because
-//!   the desktop's own automatic suspend only checks the desktop's
-//!   inhibitors, and logind lets a user's suspend through despite that
-//!   user's own blocks.
+//! * the desktop portal's Inhibit request (freedesktop standard) for suspend
+//!   and idle, which keeps the screen from turning off and locking, and
+//!   covers the desktop's own automatic suspend: that only checks the
+//!   desktop's inhibitors, and logind lets a user's suspend through despite
+//!   that user's own blocks.
 //!
 //! Either one may be missing (no logind, no portal); the other still helps.
 
@@ -46,7 +48,7 @@ pub(crate) fn start(mut on: watch::Receiver<bool>) {
 
 async fn hold() -> Held {
     let logind = logind_inhibit().await.map_err(|e| tracing::warn!("logind won't block sleep: {e}")).ok();
-    let portal = portal_inhibit().await.map_err(|e| tracing::warn!("the desktop won't block sleep: {e}")).ok();
+    let portal = portal_inhibit().await.map_err(|e| tracing::warn!("the desktop won't keep the screen on: {e}")).ok();
     if logind.is_some() || portal.is_some() {
         tracing::info!(
             "keeping this computer awake (system: {}, desktop: {})",
@@ -62,7 +64,7 @@ async fn hold() -> Held {
 async fn release(h: Held) {
     if let Some(r) = h.portal {
         if let Err(e) = r.close().await {
-            tracing::warn!("cannot end the desktop's sleep block: {e}");
+            tracing::warn!("cannot end the desktop's screen and sleep block: {e}");
         }
     }
 }
@@ -84,5 +86,5 @@ async fn logind_inhibit() -> zbus::Result<OwnedFd> {
 
 async fn portal_inhibit() -> ashpd::Result<Request<()>> {
     let proxy = InhibitProxy::new().await?;
-    proxy.inhibit(None, InhibitFlags::Suspend.into(), InhibitOptions::default().set_reason(REASON)).await
+    proxy.inhibit(None, InhibitFlags::Suspend | InhibitFlags::Idle, InhibitOptions::default().set_reason(REASON)).await
 }
