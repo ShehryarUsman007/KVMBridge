@@ -48,9 +48,9 @@ GNOME on Wayland; see [Linux/README.md](Linux/README.md) and
 for on first start.
 
 All computers need a version from after 1.0.0. These use connection
-protocol 3 and can't connect to 1.0.0 or older (protocol 2 and earlier),
-which shows up as "runs an incompatible version". Update every computer
-together.
+protocol 3 and can't connect to 1.0.0 or older (protocol 2 and earlier):
+a computer with an older version doesn't show up in **Search**, and one
+that was paired stays offline. Update every computer together.
 
 ## Getting started
 

@@ -284,7 +284,6 @@ export const api = {
   search: () => invoke<void>("search"),
   sendFiles: (device: DeviceId, paths: string[]) => invoke<void>("send_files", { device, paths }),
   cancelTransfer: (id: number) => invoke<void>("cancel_transfer", { id }),
-  releaseControl: () => invoke<void>("release_control"),
   setLocked: (locked: boolean) => invoke<void>("set_locked", { locked }),
   restartBackends: () => invoke<void>("restart_backends"),
   logs: () => invoke<string[]>("get_logs"),

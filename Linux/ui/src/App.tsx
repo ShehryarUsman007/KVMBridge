@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, inTauri } from "./api";
 import { useEngine } from "./store";
+import { keyName, sortKeys } from "./keycodes";
 import { ScreensPage } from "./pages/Screens";
 import { ConfigsPage } from "./pages/Configs";
 import { DevicesPage } from "./pages/Devices";
@@ -71,6 +72,7 @@ function InputStatus() {
   if (!snap) return null;
   const name = (id: string) => snap.peers.find((p) => p.id === id)?.name ?? "another computer";
   const inp = snap.input;
+  const release = sortKeys(snap.settings.hotkeys.release);
   if (!snap.enabled) {
     return (
       <div className="input-status local">
@@ -86,9 +88,17 @@ function InputStatus() {
         <span>
           Controlling <b>{name(inp.target)}</b>
         </span>
-        <button className="btn small" onClick={() => run(api.releaseControl())}>
-          Bring cursor back
-        </button>
+        {release.length > 0 && (
+          <span className="input-status-keys" title="Brings the cursor back to this computer">
+            {release.map((k, i) => (
+              <span key={i}>
+                {i > 0 && "+"}
+                <kbd>{keyName(k)}</kbd>
+              </span>
+            ))}
+            <span>brings it back</span>
+          </span>
+        )}
       </div>
     );
   }

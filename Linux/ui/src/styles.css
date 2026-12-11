@@ -528,6 +528,17 @@ textarea.input {
 .input-status.controlled {
   color: var(--warn);
 }
+.input-status-keys {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.input-status-keys > span:last-child {
+  margin-left: 4px;
+}
 .banner {
   display: flex;
   align-items: center;
