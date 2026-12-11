@@ -275,7 +275,6 @@ export const api = {
   setEnabled: (enabled: boolean) => invoke<void>("set_enabled", { enabled }),
   setupInputPause: () => invoke<void>("setup_input_pause"),
   retryInputPause: () => invoke<void>("retry_input_pause"),
-  testDrag: () => invoke<void>("test_drag"),
   setLayout: (layout: Layout) => invoke<void>("set_layout", { layout }),
   pair: (device: DeviceId) => invoke<void>("pair", { device }),
   acceptPair: (device: DeviceId) => invoke<void>("accept_pair", { device }),

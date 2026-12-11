@@ -69,17 +69,6 @@ export function DiagnosticsPage() {
                     ? `Working (${st.detail})`
                     : st.detail}
               </div>
-              {b.key === "dnd" && st.state === "ready" && (
-                <button
-                  className="btn small"
-                  title="A test file follows the pointer for 6 seconds and is dropped wherever the pointer is then"
-                  onClick={() =>
-                    run(api.testDrag(), "Move the pointer over a folder — the test file drops there in 6 seconds")
-                  }
-                >
-                  Test
-                </button>
-              )}
             </div>
           );
         })}

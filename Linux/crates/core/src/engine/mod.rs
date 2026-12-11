@@ -71,8 +71,6 @@ pub enum Command {
     SetEnabled(bool),
     /// Try pausing this computer's keyboard and mouse again (after setup).
     RetryInputPause,
-    /// Diagnostics: drag a test file from here; it drops after `seconds`.
-    TestDrag { seconds: u64 },
     /// Apply parts of an imported configuration file.
     ImportConfig(Box<ImportPlan>),
     /// Save the current setup as a new config (`id: None`) or over one.
@@ -560,7 +558,6 @@ impl Engine {
             }
             Command::SetController(c) => self.set_controller(c),
             Command::SetEnabled(on) => self.set_enabled(on),
-            Command::TestDrag { seconds } => self.test_drag(seconds.clamp(2, 30)),
             Command::RetryInputPause => {
                 self.guard_sent = None;
                 self.guard = GuardStatus::Off;

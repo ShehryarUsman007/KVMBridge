@@ -168,7 +168,6 @@ fn main() {
             commands::set_enabled,
             commands::setup_input_pause,
             commands::retry_input_pause,
-            commands::test_drag,
             commands::set_layout,
             commands::pair,
             commands::accept_pair,

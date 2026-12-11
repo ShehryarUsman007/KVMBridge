@@ -215,13 +215,6 @@ impl Engine {
                 d.ended = true;
                 let (peer, transfer, remote) = (d.peer, d.transfer, d.remote);
                 tracing::info!("remote drag {drag:x} ended (accepted: {accepted})");
-                if peer == self.me() {
-                    // The diagnostics test drag.
-                    let msg = if accepted { "Test file dropped" } else { "The test drag was not accepted anywhere" };
-                    self.notice(Notice::Info { message: msg.into() });
-                    self.dnd.incoming.remove(&drag);
-                    return;
-                }
                 if self.dnd.carry.as_ref().is_some_and(|c| c.drag == drag) {
                     self.dnd.carry = None;
                     if remote.is_none() {
@@ -421,38 +414,6 @@ impl Engine {
         if let Some((probe, outcome)) = self.dnd.held_outcome.take() {
             let _ = self.dndcmd.send(DndCommand::ProbeDone { probe, outcome });
         }
-    }
-
-    /// Diagnostics: start a native drag of a test file here, as if it came
-    /// from another computer. It is dropped wherever the pointer is after
-    /// `seconds`.
-    pub(crate) fn test_drag(&mut self, seconds: u64) -> Result<(), String> {
-        if !self.backends.dnd.is_ready() {
-            return Err("Drag and drop is not available on this computer".into());
-        }
-        if self.controlled.is_some() || matches!(self.input, Input::Controlling(_)) {
-            return Err("Bring the cursor back to this computer first".into());
-        }
-        let dir = self.paths.cache_dir.join("dnd-test");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let file = dir.join("KVM Bridge test.txt");
-        std::fs::write(&file, "This file was dropped by the KVM Bridge drag-and-drop test.\n").map_err(|e| e.to_string())?;
-        let drag = crate::crypto::random_u64();
-        self.dnd.incoming.insert(
-            drag,
-            InDrag { peer: self.me(), transfer: None, result: Some(Ok(vec![file])), reply: None, ended: false, remote: None },
-        );
-        let desk = self.local_desktop();
-        let b = desk.bounds();
-        let pos = crate::types::Point::new(b.x + b.w / 2.0, b.y + b.h / 2.0);
-        let _ = self.dndcmd.send(DndCommand::StartDrag {
-            drag,
-            names: vec!["KVM Bridge test.txt".into()],
-            pos,
-            drop_after_ms: seconds * 1000,
-            after_release: false,
-        });
-        Ok(())
     }
 
     /// Target reports the outcome of a drop (we are the controller).

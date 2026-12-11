@@ -56,12 +56,6 @@ pub async fn setup_input_pause(state: State<'_, AppState>) -> R {
     state.engine.request(Command::RetryInputPause).await
 }
 
-/// Drag a test file from this computer; it drops after a few seconds.
-#[tauri::command]
-pub async fn test_drag(state: State<'_, AppState>) -> R {
-    state.engine.request(Command::TestDrag { seconds: 6 }).await
-}
-
 #[tauri::command]
 pub async fn retry_input_pause(state: State<'_, AppState>) -> R {
     state.engine.request(Command::RetryInputPause).await
