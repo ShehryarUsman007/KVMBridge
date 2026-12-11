@@ -1,7 +1,7 @@
 # KVM Bridge for Linux
 
 The Linux version of KVM Bridge, for a GNOME 45 or newer session on Wayland,
-such as Ubuntu 24.04 or Fedora. What KVM Bridge does and how to use it is described in the
+such as Ubuntu 24.04 or Fedora Workstation. What KVM Bridge does and how to use it is described in the
 [main README](../README.md).
 
 This folder also holds the parts shared with the Windows version: the engine
@@ -15,10 +15,10 @@ Download the package for your system from the
 | System             | File                                  | Install                                |
 |--------------------|---------------------------------------|----------------------------------------|
 | Ubuntu, Debian     | `KVM Bridge_<version>_amd64.deb`      | `sudo apt install ./KVM\ Bridge_*.deb` |
-| Fedora, openSUSE   | `KVM Bridge-<version>-1.x86_64.rpm`   | `sudo dnf install ./KVM\ Bridge-*.rpm` |
+| Fedora Workstation, openSUSE | `KVM Bridge-<version>-1.x86_64.rpm`   | `sudo dnf install ./KVM\ Bridge-*.rpm` |
 | Other Linux        | `KVM Bridge_<version>_amd64.AppImage` | make it executable and run it          |
 
-On Fedora, opening the rpm in Software works too. After updating, quit KVM
+On Fedora Workstation, opening the rpm in Software works too. After updating, quit KVM
 Bridge from the tray menu and start it again.
 
 Uninstalling (`sudo apt remove kvm-bridge` on Ubuntu) keeps the settings,
@@ -36,7 +36,7 @@ you switched it on. If it is on, allow KVM Bridge on the local network
 sudo ufw allow from 192.168.1.0/24 to any app "KVM Bridge"
 ```
 
-On Fedora with firewalld set to a stricter zone:
+On Fedora Workstation with firewalld set to a stricter zone:
 
 ```bash
 sudo firewall-cmd --permanent --add-service=kvmbridge && sudo firewall-cmd --reload

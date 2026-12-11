@@ -123,6 +123,18 @@ pub struct PeerView {
     pub caps: Capabilities,
     pub error: Option<String>,
     pub last_seen_ms: Option<u64>,
+    /// It runs a version this computer can't connect to.
+    pub update: Option<UpdateNeeded>,
+}
+
+/// Which computer needs a newer KVM Bridge before the two can connect.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateNeeded {
+    /// The other computer has the older version.
+    There,
+    /// This computer has the older version.
+    Here,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

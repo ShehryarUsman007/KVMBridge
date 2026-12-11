@@ -133,6 +133,9 @@ export interface PeerView {
   caps: Capabilities;
   error: string | null;
   last_seen_ms: number | null;
+  /** It runs a version this computer can't connect to: "there" = it has the
+   * older version, "here" = this computer has. */
+  update: "there" | "here" | null;
 }
 
 export type InputView =

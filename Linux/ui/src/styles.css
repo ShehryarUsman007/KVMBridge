@@ -936,6 +936,7 @@ kbd {
 .status-text.connected {
   color: var(--ok);
 }
+.status-text.update,
 .status-text.pairing,
 .status-text.connecting {
   color: var(--warn);

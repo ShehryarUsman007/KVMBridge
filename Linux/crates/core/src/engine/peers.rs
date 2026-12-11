@@ -31,9 +31,16 @@ pub(crate) struct Peer {
     pub heartbeat_ms: u32,
     pub error: Option<String>,
     pub rejected_at: Option<Instant>,
+    /// Protocol version it announced or connected with (0: not known yet).
+    pub protocol: u32,
 }
 
 impl Peer {
+    /// Unknown counts as compatible until it says otherwise.
+    pub(crate) fn compatible(&self) -> bool {
+        self.protocol == 0 || self.protocol == PROTOCOL_VERSION
+    }
+
     pub(crate) fn new(id: DeviceId, name: String) -> Peer {
         Peer {
             id,
@@ -55,6 +62,7 @@ impl Peer {
             heartbeat_ms: 1000,
             error: None,
             rejected_at: None,
+            protocol: 0,
         }
     }
 }
@@ -158,7 +166,7 @@ impl Engine {
 
     pub(crate) fn on_seen(&mut self, seen: Seen) {
         let b = seen.beacon;
-        if b.id == self.me() || b.protocol != PROTOCOL_VERSION {
+        if b.id == self.me() {
             return;
         }
         let addr = SocketAddr::new(seen.from.ip(), b.port);
@@ -172,7 +180,11 @@ impl Engine {
             }
             p
         });
-        let changed = p.name != b.name || p.addr != Some(addr) || p.last_seen.is_none() || p.instance != b.instance;
+        let changed = p.name != b.name
+            || p.addr != Some(addr)
+            || p.last_seen.is_none()
+            || p.instance != b.instance
+            || p.protocol != b.protocol;
         if p.instance != b.instance && p.instance != 0 {
             // Peer restarted: retry right away.
             p.next_dial = Instant::now();
@@ -184,6 +196,8 @@ impl Engine {
         p.addr = Some(addr);
         p.last_seen = Some(Instant::now());
         p.instance = b.instance;
+        // A different version is shown as needing an update, and never dialled.
+        p.protocol = b.protocol;
         if changed {
             self.mark_dirty();
         }
@@ -213,7 +227,7 @@ impl Engine {
     fn maybe_dial(&mut self, id: DeviceId) {
         let trusted = self.is_trusted(id);
         let Some(p) = self.peers.get_mut(&id) else { return };
-        if p.conn.is_some() || p.dialing.is_some() || !(trusted || p.want_pair) {
+        if p.conn.is_some() || p.dialing.is_some() || !(trusted || p.want_pair) || !p.compatible() {
             return;
         }
         let Some(addr) = p.addr else { return };
@@ -334,7 +348,15 @@ impl Engine {
         }
         if intro.protocol != PROTOCOL_VERSION {
             conn.close();
-            self.error(format!("{} runs an incompatible version ({})", intro.name, intro.app_version));
+            let p = self.peers.entry(intro.id).or_insert_with(|| Peer::new(intro.id, intro.name.clone()));
+            p.protocol = intro.protocol;
+            p.want_pair = false;
+            self.mark_dirty();
+            if intro.protocol < PROTOCOL_VERSION {
+                self.error(format!("{} runs an older version of KVM Bridge ({}) and needs an update", intro.name, intro.app_version));
+            } else {
+                self.error(format!("{} runs a newer version of KVM Bridge ({}): update this computer", intro.name, intro.app_version));
+            }
             return;
         }
         let key_hex = hex::encode(conn.remote_key);
@@ -648,6 +670,9 @@ impl Engine {
         }
         if p.addr.is_none() {
             return Err("Device address unknown".into());
+        }
+        if !p.compatible() {
+            return Err(format!("{} has a different version of KVM Bridge. Update both computers first.", p.name));
         }
         p.want_pair = true;
         p.next_dial = Instant::now();
@@ -988,6 +1013,12 @@ impl Engine {
             desktop: p.desktop.clone(),
             caps: p.caps.clone(),
             error: p.error.clone(),
+            update: match p.protocol {
+                0 => None,
+                v if v < PROTOCOL_VERSION => Some(UpdateNeeded::There),
+                v if v > PROTOCOL_VERSION => Some(UpdateNeeded::Here),
+                _ => None,
+            },
             last_seen_ms: p.last_seen.map(|t| t.elapsed().as_millis() as u64),
         }
     }

@@ -34,6 +34,7 @@ let snap: Snapshot = {
       caps: { capture: true, emulation: true, clipboard: true, drag_and_drop: true, enabled: true },
       error: null,
       last_seen_ms: 400,
+      update: null,
     },
     {
       id: office,
@@ -50,6 +51,7 @@ let snap: Snapshot = {
       caps: { capture: false, emulation: false, clipboard: false, drag_and_drop: false, enabled: false },
       error: null,
       last_seen_ms: null,
+      update: null,
     },
     {
       id: nearby,
@@ -66,6 +68,7 @@ let snap: Snapshot = {
       caps: { capture: false, emulation: false, clipboard: false, drag_and_drop: false, enabled: false },
       error: null,
       last_seen_ms: 900,
+      update: null,
     },
   ],
   layout: {

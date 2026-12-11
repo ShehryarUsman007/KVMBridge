@@ -11,7 +11,20 @@ function OsIcon({ os }: { os: string }) {
   return <IconMonitor size={16} />;
 }
 
+/** Why two computers with different versions can't connect. */
+function UpdateNote({ p }: { p: PeerView }) {
+  if (!p.update) return null;
+  return (
+    <div className="meta warn-text">
+      {p.update === "there"
+        ? `${p.name} has an older version of KVM Bridge. Update it to connect.`
+        : `${p.name} has a newer version of KVM Bridge. Update this computer to connect.`}
+    </div>
+  );
+}
+
 function statusText(p: PeerView): string {
+  if (p.update) return "Needs an update";
   switch (p.status) {
     case "connected":
       return p.caps.enabled ? "Connected" : "Connected · switched off";
@@ -144,7 +157,7 @@ export function DevicesPage() {
                   {p.name} {slotNumber(p.id) !== undefined && <span className="pill">Screen {slotNumber(p.id)}</span>}
                 </div>
                 <div className="meta">
-                  <span className={`status-text ${p.status}`}>{statusText(p)}</span>
+                  <span className={`status-text ${p.update ? "update" : p.status}`}>{statusText(p)}</span>
                   {p.address && <span className="mono">{p.address}</span>}
                   {p.rtt_ms != null && <span>{p.rtt_ms.toFixed(1)} ms</span>}
                   {p.cipher && <span>{cipherLabel(p.cipher)}</span>}
@@ -158,6 +171,7 @@ export function DevicesPage() {
                     {!p.caps.capture && sendsInput(p.id) && "This device can't send its input yet."}
                   </div>
                 )}
+                <UpdateNote p={p} />
                 {p.error && <div className="meta error-text">{p.error}</div>}
               </div>
               <div className="row-actions">
@@ -230,14 +244,15 @@ export function DevicesPage() {
               <div className="grow">
                 <div className="device-name">{p.name}</div>
                 <div className="meta">
-                  <span className={`status-text ${p.status}`}>{statusText(p)}</span>
+                  <span className={`status-text ${p.update ? "update" : p.status}`}>{statusText(p)}</span>
                   {p.address && <span className="mono">{p.address}</span>}
                   <span className="mono">{p.fingerprint}</span>
                 </div>
+                <UpdateNote p={p} />
                 {p.error && <div className="meta error-text">{p.error}</div>}
               </div>
               <div className="row-actions">
-                {p.pairing ? (
+                {p.update ? null : p.pairing ? (
                   <span className="pill accent">Code {p.pairing.sas}</span>
                 ) : (
                   <button

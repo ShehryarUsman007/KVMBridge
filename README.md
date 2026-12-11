@@ -39,18 +39,19 @@ Each one includes everything KVM Bridge needs.
 |------------------------|-------------------------------------|----------------------------------------|
 | Windows 10 and 11      | `KVM Bridge_<version>_x64-setup.exe` | run it                                |
 | Ubuntu, Debian         | `KVM Bridge_<version>_amd64.deb`    | `sudo apt install ./KVM\ Bridge_*.deb` |
-| Fedora, openSUSE       | `KVM Bridge-<version>-1.x86_64.rpm` | `sudo dnf install ./KVM\ Bridge-*.rpm` |
+| Fedora Workstation, openSUSE | `KVM Bridge-<version>-1.x86_64.rpm` | `sudo dnf install ./KVM\ Bridge-*.rpm` |
 | Other Linux            | `KVM Bridge_<version>_amd64.AppImage` | make it executable and run it        |
 
 Install it on every computer that should take part. The Linux version needs
-GNOME on Wayland; see [Linux/README.md](Linux/README.md) and
-[Windows/README.md](Windows/README.md) for what each system needs and asks
-for on first start.
+GNOME on Wayland, such as Ubuntu 24.04 or Fedora Workstation; see
+[Linux/README.md](Linux/README.md) and [Windows/README.md](Windows/README.md)
+for what each system needs and asks for on first start.
 
 All computers need a version from after 1.0.0. These use connection
-protocol 3 and can't connect to 1.0.0 or older (protocol 2 and earlier):
-a computer with an older version doesn't show up in **Search**, and one
-that was paired stays offline. Update every computer together.
+protocol 3 and can't connect to 1.0.0 or older (protocol 2 and earlier).
+**Devices** marks a computer with an older version as "Needs an update"
+and doesn't pair with it; 1.0.0 itself doesn't list the newer computers at
+all. Update every computer together.
 
 ## Getting started
 
