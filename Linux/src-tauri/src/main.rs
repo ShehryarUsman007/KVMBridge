@@ -49,6 +49,8 @@ fn close_to_background(app: &AppHandle) -> bool {
 fn forward_events(app: AppHandle, engine: EngineHandle) {
     let mut snap = engine.watch();
     let a = app.clone();
+    let (awake, awake_rx) = tokio::sync::watch::channel(false);
+    kvmbridge_platform::keep_awake(awake_rx);
     tauri::async_runtime::spawn(async move {
         let mut enabled = None;
         while snap.changed().await.is_ok() {
@@ -57,6 +59,7 @@ fn forward_events(app: AppHandle, engine: EngineHandle) {
                 enabled = Some(s.enabled);
                 tray::set_enabled(&a, s.enabled);
             }
+            awake.send_if_modified(|on| std::mem::replace(on, s.keep_awake) != s.keep_awake);
             let _ = a.emit("snapshot", &s);
         }
     });

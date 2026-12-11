@@ -35,6 +35,12 @@ impl Engine {
         self.mark_dirty();
     }
 
+    /// Keep this computer from sleeping, so the paired computers it is
+    /// connected to can still reach it.
+    pub(crate) fn want_awake(&self) -> bool {
+        self.st.settings.keep_awake && self.st.enabled && self.conns.values().any(|c| c.active)
+    }
+
     // ------------------------------------------------------------ keyboard/mouse pause
 
     /// Another computer controls the screens right now, so this computer's

@@ -1,15 +1,12 @@
 # Builds KVM Bridge for Linux (deb, rpm and AppImage) and Windows (installer).
-# Both carry the same version. Tags starting with "v" (for example v1.0.0)
-# attach all of them to one draft GitHub release.
+# Both carry the same version. Only a tag starting with "v" (for example
+# v1.0.1) builds and releases them; pushes to main don't build. "Run workflow"
+# on the Actions page builds by hand, without a release.
 name: Build
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-    paths: ["Linux/**", "Windows/**", ".github/workflows/build.yml"]
-  pull_request:
-    paths: ["Linux/**", "Windows/**", ".github/workflows/build.yml"]
   workflow_dispatch:
 
 permissions:
@@ -144,7 +141,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    # One draft release per tag with every package, published by hand.
+    # One release per tag with every package, published as the latest one.
     # This is the only job that makes a release, and only once both builds
     # have succeeded.
     if: startsWith(github.ref, 'refs/tags/v')
@@ -153,7 +150,7 @@ jobs:
     permissions:
       contents: write
     # Two runs for the same tag (a re-run, a tag pushed again) wait for each
-    # other instead of both creating a draft.
+    # other instead of both creating a release.
     concurrency:
       group: release-${{ github.ref_name }}
       cancel-in-progress: false
@@ -165,10 +162,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: packages
-      - name: Draft release
+      - name: Release
         # gh finds draft releases by tag too (GitHub's own lookup by tag only
-        # finds published ones), so a tag that already has a draft gets its
-        # packages replaced in that draft instead of a second draft.
+        # finds published ones), so a tag that already has a draft (made by
+        # hand, or by an earlier version of this workflow) gets its packages
+        # replaced and is published, instead of getting a second release.
         run: |
           shopt -s failglob
           files=(
@@ -182,11 +180,12 @@ jobs:
               echo "::error::$TAG is already published; it is left as it is"
               exit 1
             fi
-            echo "Updating the existing draft for $TAG"
+            echo "Publishing the existing draft for $TAG"
             gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" --draft=false --latest
           elif grep -q "release not found" err.txt; then
-            echo "Creating the draft for $TAG"
-            gh release create "$TAG" "${files[@]}" --draft --verify-tag --title "$TAG" --notes ""
+            echo "Creating the release for $TAG"
+            gh release create "$TAG" "${files[@]}" --latest --verify-tag --title "$TAG" --notes ""
           else
             # Couldn't tell whether a release exists: stop rather than risk a second one.
             cat err.txt

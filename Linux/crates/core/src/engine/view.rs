@@ -36,6 +36,9 @@ pub struct Snapshot {
     /// Where saved configs are kept.
     pub configs_dir: String,
     pub current_config: Option<CurrentConfigView>,
+    /// This computer should not go to sleep now: keeping awake is on, KVM
+    /// Bridge is switched on here and a paired computer is connected.
+    pub keep_awake: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

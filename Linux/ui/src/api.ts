@@ -65,6 +65,7 @@ export interface Settings {
   start_minimized: boolean;
   close_to_background: boolean;
   appearance: "system" | "light" | "dark";
+  keep_awake: boolean;
 }
 
 /** The parts of the settings that all paired computers share. */
@@ -74,6 +75,7 @@ export interface CommonSettings {
   clipboard: Settings["clipboard"];
   drag_and_drop: boolean;
   hotkeys: Settings["hotkeys"];
+  keep_awake: boolean;
 }
 
 /** Settings that are the same on all paired computers (newest version wins). */
@@ -203,6 +205,8 @@ export interface Snapshot {
   configs_dir: string;
   /** The saved config the current setup comes from (modified: changed since). */
   current_config: { id: string; name: string; modified: boolean } | null;
+  /** This computer is being kept from sleeping right now. */
+  keep_awake: boolean;
 }
 
 export type Notice =

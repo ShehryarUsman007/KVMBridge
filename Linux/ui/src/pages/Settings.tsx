@@ -405,6 +405,21 @@ export function SettingsPage() {
       </section>
 
       <section className="card settings-section">
+        <h2>
+          Sleep
+          <SharedNote />
+        </h2>
+        <Toggle
+          label="Keep the computers awake"
+          hint={`While a computer is connected to the others, it doesn't go to sleep on its own, so it stays reachable. Its screen can still turn off and lock. ${
+            snap.keep_awake ? "This computer is being kept awake now." : "This computer can sleep now."
+          }`}
+          checked={s.keep_awake}
+          onChange={(v) => set((d) => ({ ...d, keep_awake: v }))}
+        />
+      </section>
+
+      <section className="card settings-section">
         <h2>Network</h2>
         <Toggle
           label="Let other computers find this one"

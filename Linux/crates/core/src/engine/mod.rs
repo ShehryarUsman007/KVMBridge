@@ -413,6 +413,7 @@ fn dummy_snapshot() -> Snapshot {
         configs: vec![],
         configs_dir: String::new(),
         current_config: None,
+        keep_awake: false,
     }
 }
 
@@ -726,6 +727,7 @@ impl Engine {
             configs: self.config_views(),
             configs_dir: self.library.dir().display().to_string(),
             current_config: self.current_config_view(),
+            keep_awake: self.want_awake(),
         }
     }
 }

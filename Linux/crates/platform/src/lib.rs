@@ -30,6 +30,15 @@ pub fn setup_input_pause() -> Result<(), String> {
     }
 }
 
+/// Keep this computer from going to sleep while `on` is true. Runs until
+/// the sender is dropped.
+pub fn keep_awake(on: tokio::sync::watch::Receiver<bool>) {
+    #[cfg(target_os = "linux")]
+    linux::awake::start(on);
+    #[cfg(not(target_os = "linux"))]
+    drop(on);
+}
+
 /// Start the input/clipboard backends for this OS. `state_dir` is used for
 /// small state such as permission restore tokens.
 pub fn start(sides: PlatformSides, state_dir: PathBuf) -> Leftovers {

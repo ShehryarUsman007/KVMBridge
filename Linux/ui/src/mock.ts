@@ -91,6 +91,7 @@ let snap: Snapshot = {
     start_minimized: false,
     close_to_background: true,
     appearance: "system",
+    keep_awake: true,
   },
   shared: {
     rev: 1,
@@ -102,6 +103,7 @@ let snap: Snapshot = {
       clipboard: { enabled: true, files: true, max_bytes: 64 * 1024 * 1024 },
       drag_and_drop: true,
       hotkeys: { release: [29, 56, 42, 1], lock: [70] },
+      keep_awake: true,
     },
   },
   effective_cipher: "aes-256-gcm",
@@ -179,6 +181,7 @@ let snap: Snapshot = {
   ],
   configs_dir: "~/.config/kvmbridge/configs",
   current_config: { id: "aaaaaaaa-0000-4000-8000-000000000001", name: "Desk", modified: false },
+  keep_awake: true,
 };
 
 type Listener = (s: Snapshot) => void;

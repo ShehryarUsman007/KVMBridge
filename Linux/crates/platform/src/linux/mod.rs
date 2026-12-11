@@ -2,6 +2,7 @@
 //! (InputCapture, RemoteDesktop + libei, Clipboard), which works on GNOME and
 //! KDE Plasma without extra permissions or installed dependencies.
 
+pub mod awake;
 mod capture;
 pub mod guard;
 mod portal;

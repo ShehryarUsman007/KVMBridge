@@ -165,6 +165,8 @@ pub struct Settings {
     /// Keep running in the background when the window is closed.
     pub close_to_background: bool,
     pub appearance: Appearance,
+    /// Keep the computers from going to sleep while they are connected.
+    pub keep_awake: bool,
 }
 
 impl Default for Settings {
@@ -183,6 +185,7 @@ impl Default for Settings {
             start_minimized: false,
             close_to_background: true,
             appearance: Appearance::System,
+            keep_awake: true,
         }
     }
 }
@@ -204,6 +207,7 @@ pub struct CommonSettings {
     pub clipboard: ClipboardSettings,
     pub drag_and_drop: bool,
     pub hotkeys: Hotkeys,
+    pub keep_awake: bool,
 }
 
 impl Default for CommonSettings {
@@ -220,6 +224,7 @@ impl CommonSettings {
             clipboard: s.clipboard.clone(),
             drag_and_drop: s.transfers.drag_and_drop,
             hotkeys: s.hotkeys.clone(),
+            keep_awake: s.keep_awake,
         }
     }
 
@@ -229,6 +234,7 @@ impl CommonSettings {
         s.clipboard = self.clipboard.clone();
         s.transfers.drag_and_drop = self.drag_and_drop;
         s.hotkeys = self.hotkeys.clone();
+        s.keep_awake = self.keep_awake;
     }
 }
 

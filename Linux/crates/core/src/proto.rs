@@ -6,7 +6,7 @@ use crate::library::{ConfigStamp, SavedConfig};
 use crate::types::{ClipFormat, DeviceId, Point};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 /// Maximum number of top-level entries described in offers / drag messages.
 pub const MAX_SUMMARY_ITEMS: usize = 64;
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

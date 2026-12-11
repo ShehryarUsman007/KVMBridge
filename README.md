@@ -67,8 +67,9 @@ Bridge, press **`Ctrl+Alt+Shift+Esc`** on that computer's keyboard.
 
 ### Shared settings
 
-Encryption, update intervals, clipboard, drag and drop and shortcuts are
-the same on every paired computer: change them on one and the others follow.
+Encryption, update intervals, clipboard, drag and drop, shortcuts and
+keeping the computers awake are the same on every paired computer: change
+them on one and the others follow.
 A computer that was offline catches up when it reconnects. A computer's
 name, ports, folder for received files and window preferences stay its own.
 
@@ -87,6 +88,12 @@ encryption and the shared settings. **Save current setup…** stores it on
 every paired computer, and **Load** makes it the current setup on all of its
 computers. The top bar shows which config is in use. Configs are `.kvmb`
 files in the `configs` folder next to the settings; the page shows where.
+
+### Sleep
+
+**Settings → Sleep → Keep the computers awake** (on by default) stops a
+computer from going to sleep on its own while it is connected to the
+others, so it stays reachable. Its screen can still turn off and lock.
 
 ### The on/off switch
 
@@ -123,9 +130,9 @@ firewall is the usual cause: see the README for its system.
 | [`Linux`](Linux)     | The shared engine and interface, and the Linux app           |
 | [`Windows`](Windows) | The Windows app, built on the engine and interface in `Linux` |
 
-Both versions always have the same version number. Pushing a tag
-`v<version>` builds every package and attaches them to one draft release
-(`.github/workflows/build.yml`).
+Both versions always have the same version number. Pushes to `main` don't
+build anything; pushing a tag `v<version>` builds every package and publishes
+them in one release (`.github/workflows/build.yml`).
 
 ## License
 
