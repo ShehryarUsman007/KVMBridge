@@ -54,6 +54,8 @@ fn close_to_background(app: &AppHandle) -> bool {
 fn forward_events(app: AppHandle, engine: EngineHandle) {
     let mut snap = engine.watch();
     let a = app.clone();
+    let (awake, awake_rx) = tokio::sync::watch::channel(false);
+    tauri::async_runtime::spawn(kvmbridge_platform::keep_awake(awake_rx));
     tauri::async_runtime::spawn(async move {
         let mut enabled = None;
         while snap.changed().await.is_ok() {
@@ -62,6 +64,7 @@ fn forward_events(app: AppHandle, engine: EngineHandle) {
                 enabled = Some(s.enabled);
                 tray::set_enabled(&a, s.enabled);
             }
+            awake.send_if_modified(|on| std::mem::replace(on, s.keep_awake) != s.keep_awake);
             let _ = a.emit("snapshot", &s);
         }
     });
@@ -86,6 +89,17 @@ fn forward_events(app: AppHandle, engine: EngineHandle) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // The input helper (started by the app through a scheduled task) and
+    // the installer's steps for it: nothing else of the app runs for these.
+    if let Some(i) = args.iter().position(|a| a == "--input-helper") {
+        std::process::exit(kvmbridge_platform::run_input_helper(args.get(i + 1).map_or("", |s| s)));
+    }
+    if args.iter().any(|a| a == "--register-helper") {
+        std::process::exit(if kvmbridge_platform::register_input_helper().is_ok() { 0 } else { 1 });
+    }
+    if args.iter().any(|a| a == "--unregister-helpers") {
+        std::process::exit(if kvmbridge_platform::unregister_input_helpers().is_ok() { 0 } else { 1 });
+    }
     if let Some(i) = args.iter().position(|a| a == "--home") {
         if let Some(dir) = args.get(i + 1) {
             std::env::set_var("KVMBRIDGE_HOME", dir);

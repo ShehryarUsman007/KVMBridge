@@ -149,7 +149,7 @@ fn wake() {
 /// may be leaving this screen.
 pub fn left_held_across() {
     LEFT.store(LEFT_ACROSS, Ordering::Relaxed);
-    GUARD_OVER.store(false, Ordering::Relaxed);
+    set_guard_over(false);
     wake();
 }
 
@@ -163,6 +163,18 @@ pub fn left_let_go() {
 pub fn left_back_home() {
     let _ = LEFT.compare_exchange(LEFT_ACROSS, LEFT_FREE, Ordering::Relaxed, Ordering::Relaxed);
     wake();
+}
+
+fn set_guard_over(on: bool) {
+    if GUARD_OVER.swap(on, Ordering::Relaxed) != on {
+        // Input may run in the helper, whose hook asks.
+        crate::helper::guard_over_changed(on);
+    }
+}
+
+/// The helper's copy of the app's [`guard_over`].
+pub(crate) fn mirror_guard_over(on: bool) {
+    GUARD_OVER.store(on, Ordering::Relaxed);
 }
 
 /// A drag is over the guard window, so letting go of the button ends it there.
@@ -1135,7 +1147,7 @@ fn probe_done(id: u64, outcome: ProbeOutcome) {
 fn hide_probe() {
     with_state(|s| {
         unsafe { ShowWindow(s.window, SW_HIDE) };
-        GUARD_OVER.store(false, Ordering::Relaxed);
+        set_guard_over(false);
         s.probe.borrow_mut().take();
     });
 }
@@ -1187,7 +1199,7 @@ fn look_after_guard() {
             shown: true,
         });
         drop(run);
-        GUARD_OVER.store(false, Ordering::Relaxed);
+        set_guard_over(false);
         show_probe_window(window);
         tracing::info!("the button is held while the cursor is on another screen; a drag from here is caught by the guard window");
         // A drag in progress only looks again when the pointer moves.
@@ -1214,7 +1226,7 @@ fn look_after_guard() {
         if hide {
             r.shown = false;
             r.over = false;
-            GUARD_OVER.store(false, Ordering::Relaxed);
+            set_guard_over(false);
         }
     }
     if let Some(id) = r.id.filter(|_| !r.reported && r.asked.elapsed() >= PROBE_WAIT) {
@@ -1335,7 +1347,7 @@ impl IDropTarget_Impl for ProbeTarget_Impl {
         if let Some(r) = self.run.borrow_mut().as_mut() {
             r.over = true;
             if r.guard {
-                GUARD_OVER.store(true, Ordering::Relaxed);
+                set_guard_over(true);
                 if r.paths.is_none() {
                     tracing::info!("the guard window: the drag here carries {} item(s)", paths.len());
                     r.paths = Some(paths.clone());
@@ -1357,7 +1369,7 @@ impl IDropTarget_Impl for ProbeTarget_Impl {
         if let Some(r) = self.run.borrow_mut().as_mut() {
             r.over = true;
             if r.guard {
-                GUARD_OVER.store(true, Ordering::Relaxed);
+                set_guard_over(true);
             }
         }
         offer_copy(effect);
@@ -1368,7 +1380,7 @@ impl IDropTarget_Impl for ProbeTarget_Impl {
         if let Some(r) = self.run.borrow_mut().as_mut() {
             r.over = false;
         }
-        GUARD_OVER.store(false, Ordering::Relaxed);
+        set_guard_over(false);
         Ok(())
     }
 
@@ -1376,7 +1388,7 @@ impl IDropTarget_Impl for ProbeTarget_Impl {
         if let Some(r) = self.run.borrow_mut().as_mut() {
             r.over = false;
         }
-        GUARD_OVER.store(false, Ordering::Relaxed);
+        set_guard_over(false);
         tracing::info!("a drag was let go over the probe window; nothing was dropped");
         if let Some(e) = unsafe { effect.as_mut() } {
             *e = DROPEFFECT_NONE;

@@ -37,6 +37,7 @@
 //! tells the drag-and-drop thread, which drops the files dragged over there.
 
 use crate::edges;
+use crate::helper::DndSignal;
 use crate::emulation::TAG;
 use crate::keymap;
 use crate::screens::{self, to_point, to_win};
@@ -89,12 +90,37 @@ const REFUSED_COOLDOWN: Duration = Duration::from_millis(500);
 /// Side of the invisible window the parked cursor rests on.
 const BLANK_SIZE: i32 = 64;
 
+/// `dwExtraInfo` of injected input that counts as this computer's own
+/// keyboard and mouse when `KVMBRIDGE_TEST_INPUT` is set ("KVTE"). Debug
+/// aid: tests stand in for the real keyboard and mouse with it.
+pub const TEST_TAG: usize = 0x4B56_5445;
+
+/// `KVMBRIDGE_TEST_INPUT` was set when the input thread started.
+static TEST_INPUT: AtomicBool = AtomicBool::new(false);
+
+/// Injected input passes untouched (the controlling computer's, through
+/// this computer's emulation, or another program's), unless a test stands
+/// in for this computer's own keyboard and mouse with it.
+fn passes_untouched(injected: bool, extra: usize) -> bool {
+    (injected || extra == TAG) && !(extra == TEST_TAG && TEST_INPUT.load(Ordering::Relaxed))
+}
+
 /// Input is taken for another screen (read by the drag-and-drop thread).
 static TAKEN: AtomicBool = AtomicBool::new(false);
 
 /// This computer's mouse and keyboard are taken for another screen.
 pub fn taken() -> bool {
     TAKEN.load(Ordering::Relaxed)
+}
+
+fn set_taken(on: bool) {
+    TAKEN.store(on, Ordering::Relaxed);
+    crate::helper::taken_changed(on);
+}
+
+/// The app's copy of the helper's [`taken`].
+pub(crate) fn mirror_taken(on: bool) {
+    TAKEN.store(on, Ordering::Relaxed);
 }
 
 /// The input thread's window (0 until it runs).
@@ -106,6 +132,8 @@ pub(crate) fn nudge() {
     let w = WINDOW.load(Ordering::Relaxed);
     if w != 0 {
         unsafe { PostMessageW(w as HWND, WM_APP_NUDGE, 0, 0) };
+    } else {
+        crate::helper::nudge_helper();
     }
 }
 
@@ -394,6 +422,7 @@ fn thread_main(
     emu: UnboundedSender<EmulationEvent>,
     ready: mpsc::SyncSender<Result<isize, String>>,
 ) {
+    TEST_INPUT.store(std::env::var_os("KVMBRIDGE_TEST_INPUT").is_some(), Ordering::Relaxed);
     // The hooks run on this thread: keep them quick to answer.
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
     let (hwnd, blank) = match create_windows() {
@@ -489,9 +518,7 @@ impl State {
     // ------------------------------------------------------------ hooks
 
     fn on_mouse(&mut self, msg: u32, info: &MSLLHOOKSTRUCT) -> bool {
-        // Injected input (the controlling computer's, through this
-        // computer's emulation, or another program's) passes untouched.
-        if info.flags & LLMHF_INJECTED != 0 || info.dwExtraInfo == TAG {
+        if passes_untouched(info.flags & LLMHF_INJECTED != 0, info.dwExtraInfo) {
             return false;
         }
         let button = mouse_button(msg, info.mouseData);
@@ -513,7 +540,7 @@ impl State {
                     // Pressed on another screen and held on the way back:
                     // Windows never saw it go down. Files dragged over there
                     // are dropped here now.
-                    crate::dnd::carry_let_go();
+                    crate::helper::dnd_signal(DndSignal::CarryLetGo);
                     return true;
                 }
                 if msg == WM_MOUSEMOVE && self.enabled {
@@ -562,7 +589,7 @@ impl State {
                             unsafe { SetTimer(self.hwnd, TIMER_UP, UP_AFTER_MS, None) };
                             return true;
                         }
-                        crate::dnd::left_let_go();
+                        crate::helper::dnd_signal(DndSignal::LeftLetGo);
                     }
                     false
                 }
@@ -572,7 +599,7 @@ impl State {
     }
 
     fn on_key(&mut self, info: &KBDLLHOOKSTRUCT) -> bool {
-        if info.flags & LLKHF_INJECTED != 0 || info.dwExtraInfo == TAG {
+        if passes_untouched(info.flags & LLKHF_INJECTED != 0, info.dwExtraInfo) {
             return false;
         }
         let up = info.flags & LLKHF_UP != 0;
@@ -591,11 +618,18 @@ impl State {
             // down when the pause began.
             return self.blocking && !(up && self.pass_keys.remove(&vk));
         }
+        let extended = info.flags & LLKHF_EXTENDED != 0;
+        let code = keymap::to_evdev(info.scanCode, extended, vk);
         if up && self.pass_keys.remove(&vk) {
+            // Down before input was taken: let go here, where it went down.
+            // A held key's repeats went to the other computer as a press,
+            // so it is let go there too.
+            if let Some(code) = code.filter(|c| self.sent_keys.remove(c)) {
+                self.emit(CaptureEvent::Key { code, pressed: false });
+            }
             return false;
         }
-        let extended = info.flags & LLKHF_EXTENDED != 0;
-        if let Some(code) = keymap::to_evdev(info.scanCode, extended, vk) {
+        if let Some(code) = code {
             // Windows repeats a held key; the other computer repeats it itself.
             let fresh = if up { self.sent_keys.remove(&code) } else { self.sent_keys.insert(code) };
             if fresh {
@@ -603,6 +637,17 @@ impl State {
             }
         }
         true
+    }
+
+    /// The keys of this keyboard that are down right now. A key let go where
+    /// the hook does not see it (the lock screen after Win+L, a UAC prompt,
+    /// another program's hook) stays in `down_keys`: Windows's own key state
+    /// says whether it is still down. It is right here, because the hook
+    /// only swallows keys while input is taken or paused, and this is asked
+    /// just before that starts.
+    fn held_keys(&mut self) -> HashSet<u32> {
+        self.down_keys.retain(|&vk| unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0);
+        self.down_keys.clone()
     }
 
     fn escape_combo(&self) -> bool {
@@ -648,9 +693,9 @@ impl State {
 
     fn take(&mut self, edge: Edge, at: POINT, cursor: POINT) {
         self.mode = Mode::Taking { edge, at, cursor };
-        TAKEN.store(true, Ordering::Relaxed);
+        set_taken(true);
         self.still_pushes = 0;
-        self.pass_keys = self.down_keys.clone();
+        self.pass_keys = self.held_keys();
         self.pass_buttons = self.down_buttons.clone();
         if self.carried_left {
             // Windows never saw it go down.
@@ -658,7 +703,7 @@ impl State {
         }
         self.left_across = self.pass_buttons.contains(&buttons::BTN_LEFT);
         if self.left_across {
-            crate::dnd::left_held_across();
+            crate::helper::dnd_signal(DndSignal::LeftHeldAcross);
         }
         self.sent_keys.clear();
         self.emit(CaptureEvent::Activated { edge, pos: to_point(at) });
@@ -701,16 +746,16 @@ impl State {
         self.let_go_left();
         if std::mem::take(&mut self.left_across) {
             // Back here with the button still held: a drag carries on here.
-            crate::dnd::left_back_home();
+            crate::helper::dnd_signal(DndSignal::LeftBackHome);
         }
         if self.down_buttons.contains(&buttons::BTN_LEFT) && !self.pass_buttons.contains(&buttons::BTN_LEFT) {
             // Pressed on another screen and still held: files dragged there
             // may follow, and are dropped when it is let go here.
             self.carried_left = true;
-            crate::dnd::carry_held();
+            crate::helper::dnd_signal(DndSignal::CarryHeld);
         }
         self.mode = Mode::Free;
-        TAKEN.store(false, Ordering::Relaxed);
+        set_taken(false);
         self.still_pushes = 0;
         self.sent_keys.clear();
         unsafe {
@@ -754,7 +799,7 @@ impl State {
         }
         unsafe { KillTimer(self.hwnd, TIMER_UP) };
         inject_left_up();
-        crate::dnd::left_let_go();
+        crate::helper::dnd_signal(DndSignal::LeftLetGo);
     }
 
     /// Input is given back on this computer's own initiative.
@@ -781,7 +826,7 @@ impl State {
             return;
         }
         self.give_back("another computer controls this one now");
-        self.pass_keys = self.down_keys.clone();
+        self.pass_keys = self.held_keys();
         self.pass_buttons = self.down_buttons.clone();
         self.carried_left = false;
         self.blocking = true;

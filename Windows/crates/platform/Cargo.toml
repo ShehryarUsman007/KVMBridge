@@ -9,6 +9,8 @@ license.workspace = true
 kvmbridge-core.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 png = "0.18"
 # COM objects for OLE drag and drop (the same version Tauri uses).
 windows-core = "0.62"
@@ -18,10 +20,17 @@ version = "0.62"
 features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
     "Win32_System_SystemServices",
+    "Win32_System_TaskScheduler",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
     "Win32_UI_Shell",
 ]
 

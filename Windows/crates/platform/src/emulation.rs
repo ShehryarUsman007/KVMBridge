@@ -2,16 +2,23 @@
 //!
 //! Every injected event carries [`TAG`], so the input hooks can tell it
 //! apart from this computer's own keyboard and mouse.
+//!
+//! A held key is repeated here: the controlling computer sends one press,
+//! and Windows only repeats keys of a real keyboard. The last key pressed
+//! repeats after Windows's keyboard delay, at its repeat rate (Settings →
+//! Bluetooth & devices → Keyboard), until it is let go or another key is
+//! pressed; modifiers and lock keys never repeat.
 
 use crate::keymap::{self, Inject};
 use kvmbridge_core::platform::{BackendSide, BackendStatus, EmulationCommand, EmulationEvent};
 use kvmbridge_core::types::{buttons, keys, Point};
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{GetLastError, POINT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    WHEEL_DELTA, XBUTTON1, XBUTTON2,
+    GetCursorPos, GetSystemMetrics, SystemParametersInfoW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SPI_GETKEYBOARDDELAY, SPI_GETKEYBOARDSPEED, WHEEL_DELTA, XBUTTON1, XBUTTON2,
 };
 
 /// `dwExtraInfo` of every event KVM Bridge injects ("KVMB").
@@ -21,12 +28,39 @@ pub const TAG: usize = 0x4B56_4D42;
 /// 120 units, and scrolls about 15 pixels on GNOME).
 const WHEEL_PER_PIXEL: f64 = WHEEL_DELTA as f64 / 15.0;
 
+/// Keys that never repeat: modifiers, and lock keys (a repeat would toggle
+/// them again).
+const NO_REPEAT: [u32; 11] = [
+    keys::KEY_LEFTCTRL,
+    keys::KEY_RIGHTCTRL,
+    keys::KEY_LEFTSHIFT,
+    keys::KEY_RIGHTSHIFT,
+    keys::KEY_LEFTALT,
+    keys::KEY_RIGHTALT,
+    keys::KEY_LEFTMETA,
+    keys::KEY_RIGHTMETA,
+    58, // Caps Lock
+    69, // Num Lock
+    keys::KEY_SCROLLLOCK,
+];
+
 type Side = BackendSide<EmulationCommand, EmulationEvent>;
 
 pub async fn run(mut side: Side) {
     let _ = side.events.send(EmulationEvent::Status(BackendStatus::Ready("SendInput".into())));
     let mut emu = Emulator::default();
-    while let Some(cmd) = side.commands.recv().await {
+    loop {
+        let cmd = match emu.repeat.as_ref().map(|r| r.next) {
+            Some(at) => tokio::select! {
+                c = side.commands.recv() => c,
+                _ = tokio::time::sleep_until(at.into()) => {
+                    emu.repeat_key();
+                    continue;
+                }
+            },
+            None => side.commands.recv().await,
+        };
+        let Some(cmd) = cmd else { break };
         emu.apply(cmd);
     }
     emu.release_all();
@@ -42,6 +76,28 @@ struct Emulator {
     wheel: (f64, f64),
     /// Windows refused injected input last time (lock screen, UAC prompt).
     blocked: bool,
+    /// The held key that repeats.
+    repeat: Option<Repeat>,
+}
+
+struct Repeat {
+    code: u32,
+    input: INPUT,
+    next: Instant,
+    every: Duration,
+}
+
+/// Windows's keyboard delay and repeat interval.
+fn repeat_timing() -> (Duration, Duration) {
+    let (mut delay, mut speed) = (1u32, 31u32);
+    unsafe {
+        SystemParametersInfoW(SPI_GETKEYBOARDDELAY, 0, (&mut delay as *mut u32).cast(), 0);
+        SystemParametersInfoW(SPI_GETKEYBOARDSPEED, 0, (&mut speed as *mut u32).cast(), 0);
+    }
+    // Delay 0..=3 is 250..=1000 ms; speed 0..=31 is about 2.5..=30 a second.
+    let delay = Duration::from_millis(250 * (delay.min(3) as u64 + 1));
+    let per_second = 2.5 + speed.min(31) as f64 * 27.5 / 31.0;
+    (delay, Duration::from_secs_f64(1.0 / per_second))
 }
 
 fn mouse(dx: i32, dy: i32, data: u32, flags: MOUSE_EVENT_FLAGS) -> INPUT {
@@ -149,9 +205,30 @@ impl Emulator {
         self.send(&[input]);
         if pressed {
             self.keys.insert(code);
+            if !NO_REPEAT.contains(&code) {
+                let (delay, every) = repeat_timing();
+                self.repeat = Some(Repeat { code, input, next: Instant::now() + delay, every });
+            }
         } else {
             self.keys.remove(&code);
+            if self.repeat.as_ref().is_some_and(|r| r.code == code) {
+                self.repeat = None;
+            }
         }
+    }
+
+    /// The held key goes down again, as a real keyboard repeats it.
+    fn repeat_key(&mut self) {
+        let Some(r) = self.repeat.as_mut() else { return };
+        if !self.keys.contains(&r.code) {
+            self.repeat = None;
+            return;
+        }
+        let input = r.input;
+        let now = Instant::now();
+        // Late (the computer was busy): carry on from now, never in a burst.
+        r.next = (r.next + r.every).max(now);
+        self.send(&[input]);
     }
 
     fn wheel(&mut self, dx: i32, dy: i32) {
@@ -203,6 +280,7 @@ impl Emulator {
 
     /// Let go of every key and button pressed through here.
     fn release_all(&mut self) {
+        self.repeat = None;
         for code in std::mem::take(&mut self.keys) {
             self.key(code, false);
         }
