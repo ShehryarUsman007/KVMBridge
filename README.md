@@ -26,7 +26,7 @@ together.
 * **Saved configs.** Save a setup under a name and load it again later, on
   all its computers at once.
 * **Encryption.** AES-256-GCM or ChaCha20-Poly1305 over the Noise protocol,
-  checked with a 6-digit code when pairing.
+  with a post-quantum key exchange, checked with a 6-digit code when pairing.
 * Up to 5 computers, found on the local network or added by address.
 
 ## Download
@@ -47,8 +47,7 @@ GNOME on Wayland, such as Ubuntu 24.04 or Fedora Workstation; see
 [Linux/README.md](Linux/README.md) and [Windows/README.md](Windows/README.md)
 for what each system needs and asks for on first start.
 
-All computers need a version from after 1.0.0. These use connection
-protocol 3 and can't connect to 1.0.0 or older (protocol 2 and earlier).
+All computers need 1.1.0 or later: 1.1.0 can't connect to 1.0.0 or older.
 **Devices** marks a computer with an older version as "Needs an update"
 and doesn't pair with it; 1.0.0 itself doesn't list the newer computers at
 all. Update every computer together.
