@@ -53,7 +53,6 @@ use tokio::sync::mpsc::UnboundedSender;
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
-use windows_sys::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_READOBJECTS};
 use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Input::{GetRawInputDeviceList, RAWINPUTDEVICELIST, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE};
@@ -283,17 +282,6 @@ fn device_count() -> u32 {
         return 0;
     }
     list.iter().take(got as usize).filter(|d| d.dwType == RIM_TYPEMOUSE || d.dwType == RIM_TYPEKEYBOARD).count() as u32
-}
-
-/// The desktop the user sees can take injected input (not the lock screen
-/// or a UAC prompt).
-fn input_desktop_reachable() -> bool {
-    let h = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS) };
-    if h.is_null() {
-        return false;
-    }
-    unsafe { CloseDesktop(h) };
-    true
 }
 
 fn install_hooks() -> Result<(HHOOK, HHOOK), String> {
@@ -908,7 +896,7 @@ impl State {
                 return;
             }
         }
-        if self.taken() && !input_desktop_reachable() {
+        if self.taken() && !crate::desktop::input_is_on_this_desktop() {
             self.give_back("Windows shows a secure screen (lock screen or UAC prompt)");
         }
     }

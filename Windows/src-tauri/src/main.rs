@@ -91,8 +91,12 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     // The input helper (started by the app through a scheduled task) and
     // the installer's steps for it: nothing else of the app runs for these.
+    if args.iter().any(|a| a == "--service") {
+        std::process::exit(kvmbridge_platform::run_input_service());
+    }
     if let Some(i) = args.iter().position(|a| a == "--input-helper") {
-        std::process::exit(kvmbridge_platform::run_input_helper(args.get(i + 1).map_or("", |s| s)));
+        let app = args.get(i + 2).and_then(|p| p.parse().ok());
+        std::process::exit(kvmbridge_platform::run_input_helper(args.get(i + 1).map_or("", |s| s), app));
     }
     if args.iter().any(|a| a == "--register-helper") {
         std::process::exit(if kvmbridge_platform::register_input_helper().is_ok() { 0 } else { 1 });

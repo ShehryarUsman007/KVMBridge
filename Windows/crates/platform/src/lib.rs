@@ -7,6 +7,7 @@
 
 mod awake;
 mod clipboard;
+mod desktop;
 pub mod clipfmt;
 pub mod dnd;
 pub mod edges;
@@ -15,6 +16,7 @@ mod helper;
 mod input;
 pub mod keymap;
 mod screens;
+mod service;
 mod task;
 
 use kvmbridge_core::platform::*;
@@ -64,22 +66,32 @@ pub fn start(sides: PlatformSides, state_dir: PathBuf) {
     dnd::start(dnd);
 }
 
-/// `kvmbridge.exe --input-helper <pipe>`: the input helper (see [`helper`]).
-/// Returns the process's exit code.
-pub fn run_input_helper(pipe: &str) -> i32 {
-    helper::run(pipe)
+/// `kvmbridge.exe --input-helper <pipe> [<app pid>]`: the input helper (see
+/// [`helper`]), started by the input service for the app with that process
+/// id. Returns the process's exit code.
+pub fn run_input_helper(pipe: &str, app: Option<u32>) -> i32 {
+    helper::run(pipe, app)
+}
+
+/// `kvmbridge.exe --service`: the input service, started by Windows.
+pub fn run_input_service() -> i32 {
+    service::run()
 }
 
 /// `kvmbridge.exe --register-helper`, run by the installer with admin
-/// rights: lets the app start the input helper with them for this user.
+/// rights: installs and starts the input service (and removes the scheduled
+/// tasks that started the helper before).
 pub fn register_input_helper() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    task::register(exe).map(|_| ())
+    let _ = task::unregister_all();
+    service::install(&exe)
 }
 
-/// `kvmbridge.exe --unregister-helpers`, run by the uninstaller.
-pub fn unregister_input_helpers() -> Result<usize, String> {
-    task::unregister_all()
+/// `kvmbridge.exe --unregister-helpers`, run by the uninstaller: stops and
+/// removes the input service (and old scheduled tasks).
+pub fn unregister_input_helpers() -> Result<(), String> {
+    let tasks = task::unregister_all();
+    service::uninstall().and(tasks.map(|_| ()))
 }
 
 /// This computer's keyboard and mouse, in this process: the hooks and
@@ -94,7 +106,19 @@ fn start_input(capture: BackendSide<CaptureCommand, CaptureEvent>, emulation: Ba
             capture.unavailable(format!("Input capture is not available: {e}"), CaptureEvent::Status);
         }
     }
-    tokio::spawn(emulation::run(emulation));
+    // A thread of its own: it moves to the desktop Windows shows.
+    let spawned = std::thread::Builder::new().name("kvmb-emulation".into()).spawn(move || {
+        match tokio::runtime::Builder::new_current_thread().enable_time().build() {
+            Ok(rt) => rt.block_on(emulation::run(emulation)),
+            Err(e) => {
+                tracing::warn!("input emulation unavailable: {e}");
+                emulation.unavailable(format!("Input emulation is not available: {e}"), EmulationEvent::Status);
+            }
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("input emulation unavailable: {e}");
+    }
 }
 
 /// Hands the engine's clipboard commands to the clipboard thread.

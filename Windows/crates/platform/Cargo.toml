@@ -27,6 +27,8 @@ features = [
     "Win32_System_Ole",
     "Win32_System_Pipes",
     "Win32_System_Power",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Services",
     "Win32_System_SystemServices",
     "Win32_System_TaskScheduler",
     "Win32_System_Threading",

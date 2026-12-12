@@ -18,9 +18,8 @@ The installer:
 * adds a Windows Firewall rule that lets KVM Bridge receive connections from
   the local network only (UDP port 47800 for finding computers, TCP port
   47801 for connections). Uninstalling removes the rule again;
-* lets KVM Bridge start its keyboard and mouse helper with admin rights,
-  without asking, for the user who installs it (a scheduled task). See
-  below. Uninstalling removes it again.
+* adds the "KVM Bridge input service", which starts KVM Bridge's keyboard
+  and mouse helper. See below. Uninstalling removes it again.
 
 To update, run the newer installer. To uninstall, use **Settings → Apps**.
 
@@ -39,18 +38,18 @@ and mouse are paused; no extra setup is needed for that on Windows.
 
 * Dragging files across a screen edge works both ways, whichever computer is
   in control.
-* Windows keeps programs without admin rights away from windows of programs
-  that run as administrator. So KVM Bridge's keyboard and mouse part runs in
-  a small helper with admin rights, and those windows work from another
-  computer too. The rest of KVM Bridge runs without them, because Windows
-  blocks drag and drop between Explorer and a program with admin rights.
-  The helper is set up for the user who installs KVM Bridge, if that user
-  is an administrator; for anyone else, and for the plain `kvmbridge.exe`,
-  KVM Bridge works without it, except in windows of programs running as
-  administrator.
-* No program can reach the UAC prompt ("Do you want to allow this app to
-  make changes?"). Answer it with that computer's own keyboard and mouse;
-  they always work there, also while another computer is in control.
+* Windows keeps normal programs away from windows of programs that run as
+  administrator, from the UAC prompt ("Do you want to allow this app to make
+  changes?") and from the lock screen. So KVM Bridge's keyboard and mouse
+  part runs in a small helper that the input service starts as the system
+  account, and another computer can use all of these too: answer a UAC
+  prompt, or type the password on the lock screen. The rest of KVM Bridge
+  runs as you, because Windows blocks drag and drop between Explorer and a
+  program with more rights. The plain `kvmbridge.exe`, without the
+  installer, works without the helper, except in those places.
+* Anyone who controls this computer from a paired computer can answer its
+  UAC prompts, as if they sat at it. Pair only computers you trust.
+* Ctrl+Alt+Del cannot be sent from another computer; press it on this one.
 * Settings, pairings and saved configs live in
   `%APPDATA%\kvmbridge\KVMBridge\config` (saved configs in its `configs`
   folder), logs in `%LOCALAPPDATA%\kvmbridge\KVMBridge\cache\logs`.
@@ -76,7 +75,7 @@ npx tauri build   # installer in target\release\bundle\nsis
 |------------------------------|--------------------------------------------------------------|
 | `crates/platform`            | Windows backends: keyboard and mouse hooks (sharing input and pausing it), `SendInput`, the input helper with admin rights, the clipboard, OLE drag and drop, monitors, keeping the computer awake |
 | `src-tauri`                  | The desktop app. It reuses the commands, tray, logging, overlay and backup files of `Linux/src-tauri` |
-| `src-tauri/windows/hooks.nsh` | The installer's firewall rule and input helper task          |
+| `src-tauri/windows/hooks.nsh` | The installer's firewall rule and input service              |
 
 The engine (`Linux/crates/core`) and the interface (`Linux/ui`) are shared
 with Linux, so both versions always speak the same protocol and carry the

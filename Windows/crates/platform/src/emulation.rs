@@ -8,6 +8,10 @@
 //! repeats after Windows's keyboard delay, at its repeat rate (Settings →
 //! Bluetooth & devices → Keyboard), until it is let go or another key is
 //! pressed; modifiers and lock keys never repeat.
+//!
+//! Injected input reaches only the desktop of the thread that injects it, so
+//! this runs on a thread of its own, which follows Windows onto the UAC
+//! prompt and the lock screen when it may ([`crate::desktop`]).
 
 use crate::keymap::{self, Inject};
 use kvmbridge_core::platform::{BackendSide, BackendStatus, EmulationCommand, EmulationEvent};
@@ -123,10 +127,17 @@ fn to_abs(v: i32, origin: i32, size: i32) -> i32 {
 
 impl Emulator {
     fn send(&mut self, inputs: &[INPUT]) {
-        let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
-        if (sent as usize) < inputs.len() {
+        let inject = || unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32) } as usize;
+        let mut sent = inject();
+        let mut err = unsafe { GetLastError() };
+        // Windows shows another desktop (a UAC prompt, the lock screen, or
+        // back from one): follow it if this process may (the input helper).
+        if sent < inputs.len() && crate::desktop::follow_input() {
+            sent = inject();
+            err = unsafe { GetLastError() };
+        }
+        if sent < inputs.len() {
             if !self.blocked {
-                let err = unsafe { GetLastError() };
                 tracing::warn!(
                     "Windows did not take the injected input (error {err}): the lock screen, a UAC prompt or another secure screen is probably showing"
                 );

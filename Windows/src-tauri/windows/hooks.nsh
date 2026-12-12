@@ -9,13 +9,21 @@
   Pop $0
 !macroend
 
-; The keyboard and mouse helper. KVM Bridge starts it with admin rights,
-; through a scheduled task for the user who installs, so windows of programs
-; running as administrator can be used from another computer too. The
-; uninstaller removes every user's task.
+; The input service ("KVM Bridge input service"). It starts KVM Bridge's
+; keyboard and mouse helper as the system account, so another computer can
+; also use windows of programs running as administrator, the UAC prompt and
+; the lock screen. Installing sets it up; uninstalling removes it.
 !macro KVMB_HELPER ARGS
   Push $0
   nsExec::Exec '"$INSTDIR\kvmbridge.exe" ${ARGS}'
+  Pop $0
+  Pop $0
+!macroend
+
+; Before files are replaced: the service and its helpers run kvmbridge.exe.
+!macro NSIS_HOOK_PREINSTALL
+  Push $0
+  nsExec::Exec 'net.exe stop KVMBridgeInput'
   Pop $0
   Pop $0
 !macroend

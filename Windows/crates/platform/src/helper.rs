@@ -1,28 +1,28 @@
 //! The input helper: this computer's keyboard and mouse (the hooks and
 //! SendInput, [`crate::input`] and [`crate::emulation`]) in a process of
-//! their own, with admin rights.
+//! their own, running as the system account in this user's session.
 //!
 //! Windows keeps a program without admin rights away from windows of
-//! programs that run as administrator: its hooks see nothing typed into
-//! them, and what it injects does not reach them. The whole app cannot run
-//! with admin rights, because Windows also blocks drag and drop between
-//! Explorer and an app that has them. So only input runs in the helper, the
-//! same exe started with `--input-helper <pipe>` through a scheduled task
-//! ([`crate::task`], no prompt), and talks to the app over a named pipe
-//! that only this user can open: the engine's capture and emulation
-//! messages, and what input and drag and drop tell each other.
+//! programs that run as administrator (its hooks see nothing typed into
+//! them, and what it injects does not reach them), and away from the secure
+//! desktop of the UAC prompt and the lock screen. The whole app cannot run
+//! with more rights, because Windows also blocks drag and drop between
+//! Explorer and an app that has them. So only input runs in the helper: the
+//! same exe started with `--input-helper <pipe> <app pid>` by the input
+//! service ([`crate::service`], installed by the installer), which the app
+//! asks for one. It talks to the app over a named pipe that only this user
+//! and the system can open: the engine's capture and emulation messages,
+//! and what input and drag and drop tell each other.
 //!
-//! Without the task (no admin rights, not installed, another user
-//! installed), or when the helper stops, input runs in the app as before.
-//! The UAC prompt itself (the secure desktop) stays out of reach of both;
-//! this computer's own keyboard and mouse work there, since no hook runs.
+//! Without the service (not installed with the installer), or when the
+//! helper stops, input runs in the app as before.
 //!
 //! Safety: hooks end with the helper, so input is free if it stops; it stops
 //! when the app does (the pipe closes); a key or button it pressed for the
 //! controlling computer is let go again by the app's own input when it
 //! takes over.
 
-use crate::{dnd, input, task};
+use crate::{dnd, input, service, task};
 use kvmbridge_core::layout::Desktop;
 use kvmbridge_core::platform::{
     backend_pair, BackendSide, BackendStatus, CaptureCommand, CaptureEvent, EmulationCommand, EmulationEvent,
@@ -307,6 +307,27 @@ impl Drop for Conn {
     }
 }
 
+/// Reads one message (`None`: the pipe closed, or a bad message).
+pub(crate) async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R) -> Option<T> {
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len).await.ok()?;
+    let len = u32::from_le_bytes(len) as usize;
+    if len > MAX_FRAME {
+        return None;
+    }
+    let mut buf = vec![0u8; len];
+    r.read_exact(&mut buf).await.ok()?;
+    serde_json::from_slice(&buf).ok()
+}
+
+/// Writes one message.
+pub(crate) async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, m: &T) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec(m)?;
+    let mut frame = (bytes.len() as u32).to_le_bytes().to_vec();
+    frame.extend_from_slice(&bytes);
+    w.write_all(&frame).await
+}
+
 /// Reads messages until the pipe closes.
 fn reader<R: AsyncRead + Unpin + Send + 'static, T: DeserializeOwned + Send + 'static>(
     mut r: R,
@@ -361,13 +382,9 @@ fn writer<W: AsyncWrite + Unpin + Send + 'static, T: Serialize + Send + 'static>
     (tx, task)
 }
 
-/// The full path of the process at the other end of a pipe.
-fn peer_exe(pipe: windows::Win32::Foundation::HANDLE, server: bool) -> Option<std::path::PathBuf> {
-    use windows::core::PWSTR;
+/// The process id at the other end of a pipe (its server, or its client).
+pub(crate) fn peer_pid(pipe: windows::Win32::Foundation::HANDLE, server: bool) -> Option<u32> {
     use windows::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
     let mut pid = 0u32;
     unsafe {
         if server {
@@ -375,6 +392,22 @@ fn peer_exe(pipe: windows::Win32::Foundation::HANDLE, server: bool) -> Option<st
         } else {
             GetNamedPipeClientProcessId(pipe, &mut pid).ok()?;
         }
+    }
+    Some(pid)
+}
+
+/// The full path of the process at the other end of a pipe.
+fn peer_exe(pipe: windows::Win32::Foundation::HANDLE, server: bool) -> Option<std::path::PathBuf> {
+    process_exe(peer_pid(pipe, server)?)
+}
+
+/// The full path of a process's exe.
+pub(crate) fn process_exe(pid: u32) -> Option<std::path::PathBuf> {
+    use windows::core::PWSTR;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = vec![0u16; 1024];
         let mut len = buf.len() as u32;
@@ -385,24 +418,29 @@ fn peer_exe(pipe: windows::Win32::Foundation::HANDLE, server: bool) -> Option<st
     }
 }
 
-fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+pub(crate) fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
 }
 
-/// A pipe only this user can open (not other users, not programs running
-/// with less than this app's rights).
+/// A pipe only this user and the system can open (not other users, not
+/// programs running with less than this app's rights).
 fn create_pipe(name: &str) -> Result<NamedPipeServer, String> {
+    let sid = task::user_sid().map_err(|e| format!("cannot read this user: {e}"))?;
+    secure_pipe(name, &format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)"), true, Some(1))
+}
+
+/// A local pipe with the security `sddl`.
+pub(crate) fn secure_pipe(name: &str, sddl: &str, first: bool, max: Option<usize>) -> Result<NamedPipeServer, String> {
     use windows::core::HSTRING;
     use windows::Win32::Foundation::{LocalFree, HLOCAL};
     use windows::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     };
     use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-    let sid = task::user_sid().map_err(|e| format!("cannot read this user: {e}"))?;
-    let sddl = HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)"));
+    let sddl = HSTRING::from(sddl);
     let mut sd = PSECURITY_DESCRIPTOR::default();
     unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut sd, None)
@@ -413,13 +451,12 @@ fn create_pipe(name: &str) -> Result<NamedPipeServer, String> {
         lpSecurityDescriptor: sd.0,
         bInheritHandle: false.into(),
     };
-    let server = unsafe {
-        ServerOptions::new()
-            .first_pipe_instance(true)
-            .reject_remote_clients(true)
-            .max_instances(1)
-            .create_with_security_attributes_raw(name, (&mut attrs as *mut SECURITY_ATTRIBUTES).cast())
-    };
+    let mut options = ServerOptions::new();
+    options.first_pipe_instance(first).reject_remote_clients(true);
+    if let Some(max) = max {
+        options.max_instances(max);
+    }
+    let server = unsafe { options.create_with_security_attributes_raw(name, (&mut attrs as *mut SECURITY_ATTRIBUTES).cast()) };
     unsafe {
         let _ = LocalFree(Some(HLOCAL(sd.0)));
     }
@@ -436,7 +473,7 @@ pub(crate) async fn start(capture: CaptureSide, emulation: EmulationSide) {
     } else {
         match connect().await {
             Ok(conn) => {
-                tracing::info!("keyboard and mouse run in the input helper, with admin rights");
+                tracing::info!("keyboard and mouse run in the input helper (system account)");
                 match bridge(conn, capture, emulation).await {
                     Some(back) => back,
                     None => return,
@@ -454,12 +491,12 @@ pub(crate) async fn start(capture: CaptureSide, emulation: EmulationSide) {
 
 async fn connect() -> Result<Conn, String> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let name = format!(r"\\.\pipe\kvmbridge-input-{}-{:x}", std::process::id(), nanos as u64);
+    let name = format!("{PIPE_PREFIX}{}-{:x}", std::process::id(), nanos as u64);
     let server = create_pipe(&name)?;
     let pipe = name.clone();
     // Debug aid for tests: start the helper as a plain child process,
     // `program|arg|...` with the pipe in KVMBRIDGE_HELPER_PIPE, instead of
-    // through the task (which needs the installer's admin rights).
+    // by the input service (installed by the installer).
     if let Ok(cmd) = std::env::var("KVMBRIDGE_TEST_HELPER") {
         let mut parts = cmd.split('|');
         let program = parts.next().unwrap_or_default();
@@ -469,22 +506,9 @@ async fn connect() -> Result<Conn, String> {
             .spawn()
             .map_err(|e| format!("cannot start the test helper: {e}"))?;
     } else {
-        start_task(pipe).await?;
+        service::ask(pipe).await?;
     }
     finish_connect(server).await
-}
-
-async fn start_task(pipe: String) -> Result<(), String> {
-    match tokio::task::spawn_blocking(move || task::run(pipe)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(task::NotStarted::NoAdminRights)) => return Err("this user has no admin rights to give it".into()),
-        Ok(Err(task::NotStarted::NotSetUp)) => {
-            return Err("the input helper is not set up for this user (installed by the installer, for the user who installs)".into())
-        }
-        Ok(Err(task::NotStarted::Failed(e))) => return Err(format!("the input helper did not start: {e}")),
-        Err(e) => return Err(format!("the input helper did not start: {e}")),
-    }
-    Ok(())
 }
 
 async fn finish_connect(server: NamedPipeServer) -> Result<Conn, String> {
@@ -499,7 +523,9 @@ async fn finish_connect(server: NamedPipeServer) -> Result<Conn, String> {
         (Some(peer), Ok(me)) if !same_file(&peer, &me) => {
             tracing::info!("the input helper is {} (this app is {})", peer.display(), me.display());
         }
-        (None, _) => return Err("cannot tell which program connected to the pipe".into()),
+        // A process of the system account (the helper the service started)
+        // does not let this user look at it; only this user and the system
+        // may open the pipe anyway.
         _ => {}
     }
     let (r, w) = tokio::io::split(server);
@@ -658,20 +684,24 @@ fn prepend<C: Send + 'static, E>(side: BackendSide<C, E>, first: Vec<C>) -> Back
 
 // ---------------------------------------------------------------- the helper
 
-/// `kvmbridge.exe --input-helper <pipe>`: runs until the app closes the pipe.
-pub fn run(pipe: &str) -> i32 {
+/// The start of every pipe the app makes for the helper.
+pub(crate) const PIPE_PREFIX: &str = r"\\.\pipe\kvmbridge-input-";
+
+/// `kvmbridge.exe --input-helper <pipe> [<app pid>]`: runs until the app
+/// closes the pipe.
+pub fn run(pipe: &str, app: Option<u32>) -> i32 {
     let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(rt) => rt,
         Err(_) => return 1,
     };
-    rt.block_on(helper_main(pipe))
+    rt.block_on(helper_main(pipe, app))
 }
 
-async fn helper_main(pipe: &str) -> i32 {
+async fn helper_main(pipe: &str, app: Option<u32>) -> i32 {
     let (out, out_rx) = unbounded_channel::<ToMain>();
     let _ = TO_MAIN.set(out.clone());
     let _ = tracing::subscriber::set_global_default(Forward);
-    if !pipe.starts_with(r"\\.\pipe\kvmbridge-input-") {
+    if !pipe.starts_with(PIPE_PREFIX) {
         return 2;
     }
     let mut tries = 0;
@@ -691,6 +721,10 @@ async fn helper_main(pipe: &str) -> i32 {
     match (peer_exe(handle, true), std::env::current_exe()) {
         (Some(peer), Ok(me)) if same_file(&peer, &me) => {}
         _ => return 4,
+    }
+    // And only the app that asked the service for this helper.
+    if app.is_some_and(|pid| peer_pid(handle, true) != Some(pid)) {
+        return 4;
     }
     let (r, w) = tokio::io::split(client);
     let (mut incoming, _read) = reader::<_, ToHelper>(r);
