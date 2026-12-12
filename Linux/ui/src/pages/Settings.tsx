@@ -242,7 +242,7 @@ export function SettingsPage() {
           <SharedNote />
         </h2>
         <p className="muted small">
-          Input, clipboard and files are always encrypted. Keys are exchanged with X25519 (Noise protocol). Changing the
+          Input, clipboard and files are always encrypted. Keys are exchanged with X25519 and the post-quantum ML-KEM-768 (Noise protocol). Changing the
           cipher applies to every paired computer; they reconnect automatically.
         </p>
         <div className="choice-list">

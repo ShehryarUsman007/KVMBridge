@@ -5,10 +5,11 @@
 //! and a computer unpaired from one of them is unpaired from all of them
 //! (also from those offline at the time, when they reconnect).
 //!
-//! Saved configs live in the configs folder of every paired computer. Saving,
-//! renaming or deleting one reaches the others right away (those offline get
-//! it when they reconnect). Loading one makes it the current setup, which
-//! then reaches the other computers like any other change.
+//! Saved configs live in the configs folder of every paired computer they
+//! include; a computer they leave out keeps no copy. Saving, renaming or
+//! deleting one reaches the others right away (those offline get it when
+//! they reconnect). Loading one makes it the current setup, which then
+//! reaches the other computers like any other change.
 
 use super::*;
 use crate::config::{Removal, SharedSettings, TrustedPeer, MAX_REMOVALS};
@@ -191,8 +192,17 @@ impl Engine {
     // ------------------------------------------------------------ saved configs
 
     /// Re-read the configs folder (it may have been changed by hand).
+    /// Configs that leave this computer out are removed from it.
     pub(crate) fn reload_configs(&mut self) {
-        let list = self.library.list();
+        let me = self.me();
+        let mut list = self.library.list();
+        for c in list.iter().filter(|c| !c.config.has_member(me)) {
+            tracing::info!("removing config \"{}\": it doesn't include this computer", c.config.name);
+            if let Err(e) = self.library.remove(c.config.id) {
+                tracing::warn!("{e}");
+            }
+        }
+        list.retain(|c| c.config.has_member(me));
         if list != self.configs {
             self.configs = list;
             self.mark_dirty();
@@ -221,6 +231,23 @@ impl Engine {
     /// stored.
     fn accept_config(&mut self, config: &SavedConfig) -> bool {
         let stamp = config.stamp();
+        if !config.has_member(self.me()) {
+            // Not for this computer. A copy from before it was left out goes.
+            if let Some(local) = self.stored_config(config.id).cloned() {
+                if stamp.is_newer_than(&local.config.stamp()) {
+                    tracing::info!("config \"{}\" no longer includes this computer", local.config.name);
+                    if let Err(e) = self.library.remove(config.id) {
+                        self.error(e);
+                    }
+                    if self.st.last_config == Some(config.id) {
+                        self.st.last_config = None;
+                        self.schedule_save();
+                    }
+                    self.reload_configs();
+                }
+            }
+            return false;
+        }
         if let Some(local) = self.stored_config(config.id) {
             if !stamp.is_newer_than(&local.config.stamp()) {
                 return false;
@@ -318,6 +345,9 @@ impl Engine {
     /// other computers).
     pub(crate) fn add_config_file(&mut self, path: PathBuf) -> Result<(), String> {
         let sc = crate::library::Library::read_file(&path)?;
+        if !sc.config.has_member(self.me()) {
+            return Err(format!("\"{}\" doesn't include this computer", sc.config.name));
+        }
         if self.stored_config(sc.config.id).is_some_and(|c| !sc.config.stamp().is_newer_than(&c.config.stamp())) {
             return Err(format!("\"{}\" is already in your configs", sc.config.name));
         }
@@ -426,7 +456,6 @@ impl Engine {
                         .collect(),
                     controller: c.config.layout.controller,
                     file: c.path.display().to_string(),
-                    includes_me: c.config.has_member(me),
                 }
             })
             .collect()
@@ -449,3 +478,4 @@ impl Engine {
         Some(view::CurrentConfigView { id: last.config.id, name: last.config.name.clone(), modified: true })
     }
 }
+

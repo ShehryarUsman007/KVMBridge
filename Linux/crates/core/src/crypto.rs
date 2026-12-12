@@ -1,15 +1,31 @@
 //! Encrypted, mutually authenticated channels between devices.
 //!
 //! Every TCP connection starts with a 7 byte plaintext preface that names the
-//! protocol version, the AEAD cipher and the purpose of the connection. The
-//! responder answers with a one byte status. Then a Noise `XX` handshake runs
-//! with the preface bound into the prologue (so a tampered preface makes the
-//! handshake fail). After the handshake every frame is
+//! handshake version, the AEAD cipher and the purpose of the connection. The
+//! responder answers with a one byte status (after a version mismatch, also
+//! its own handshake version). Then a Noise `XXpsk3` handshake runs with the
+//! preface bound into the prologue (so a tampered preface makes the handshake
+//! fail). After the handshake every frame is
 //! `u16 length (big endian) || AEAD ciphertext` with implicit counter nonces.
 //!
+//! The key exchange is hybrid, X25519 and ML-KEM-768 (FIPS 203), so recorded
+//! traffic stays private even from a future quantum computer:
+//!
+//! ```text
+//! -> e                    + a fresh ML-KEM-768 encapsulation key
+//! <- e, ee, s, es         + the ML-KEM ciphertext (encrypted), payload
+//! -> s, se, psk           + payload
+//! ```
+//!
+//! The ML-KEM shared secret is the Noise pre-shared key of the third message,
+//! so the transport keys (and the pairing code, from the handshake hash)
+//! depend on both key exchanges. The identities stay X25519 keys.
+//!
 //! Supported ciphers: AES-256-GCM and ChaCha20-Poly1305 (both 256-bit keys,
-//! X25519 key agreement, BLAKE2s hashing).
+//! BLAKE2s hashing).
 
+use ml_kem::kem::{Decapsulate, Encapsulate, Kem, KeyExport, TryKeyInit};
+use ml_kem::MlKem768;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use snow::params::NoiseParams;
@@ -20,7 +36,13 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const MAGIC: &[u8; 4] = b"KVMB";
-pub const WIRE_VERSION: u8 = 1;
+/// Handshake version: 1 was X25519 only (up to 1.0.0), 2 adds ML-KEM.
+pub const WIRE_VERSION: u8 = 2;
+/// ML-KEM-768 encapsulation key and ciphertext sizes.
+const KEM_KEY_LEN: usize = 1184;
+const KEM_CT_LEN: usize = 1088;
+/// Where the ML-KEM secret goes in the handshake (`psk3`).
+const KEM_PSK_AT: usize = 3;
 /// Largest Noise message (ciphertext incl. tag).
 pub const MAX_FRAME: usize = 65535;
 pub const TAG_LEN: usize = 16;
@@ -53,8 +75,8 @@ impl Cipher {
     }
     pub fn noise_params(self) -> NoiseParams {
         let s = match self {
-            Cipher::Aes256Gcm => "Noise_XX_25519_AESGCM_BLAKE2s",
-            Cipher::ChaCha20Poly1305 => "Noise_XX_25519_ChaChaPoly_BLAKE2s",
+            Cipher::Aes256Gcm => "Noise_XXpsk3_25519_AESGCM_BLAKE2s",
+            Cipher::ChaCha20Poly1305 => "Noise_XXpsk3_25519_ChaChaPoly_BLAKE2s",
         };
         s.parse().expect("valid noise params")
     }
@@ -138,14 +160,34 @@ pub enum PrefaceStatus {
     Busy = 3,
 }
 
+/// Which side is behind when two computers can't talk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OtherVersion {
+    Older,
+    Newer,
+}
+
+impl OtherVersion {
+    fn of(theirs: u8) -> OtherVersion {
+        if theirs > WIRE_VERSION {
+            OtherVersion::Newer
+        } else {
+            OtherVersion::Older
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum HandshakeError {
     #[error("i/o error: {0}")]
     Io(#[from] io::Error),
     #[error("not a KVM Bridge peer")]
     BadMagic,
-    #[error("peer runs an incompatible protocol version")]
-    BadVersion,
+    #[error("{}", match .0 {
+        OtherVersion::Older => "it runs an older version of KVM Bridge and needs an update",
+        OtherVersion::Newer => "it runs a newer version of KVM Bridge: update this computer",
+    })]
+    OtherVersion(OtherVersion),
     #[error("peer does not allow cipher {0}")]
     CipherNotAllowed(&'static str),
     #[error("peer is busy")]
@@ -315,7 +357,17 @@ where
     stream.read_exact(&mut status).await?;
     match status[0] {
         0 => {}
-        1 => return Err(HandshakeError::BadVersion),
+        1 => {
+            // Newer versions follow with their handshake version; 1.0.0 and
+            // older just close the connection.
+            let mut theirs = [0u8; 1];
+            let read = tokio::time::timeout(Duration::from_secs(1), stream.read_exact(&mut theirs)).await;
+            let other = match read {
+                Ok(Ok(_)) => OtherVersion::of(theirs[0]),
+                _ => OtherVersion::Older,
+            };
+            return Err(HandshakeError::OtherVersion(other));
+        }
         2 => return Err(HandshakeError::CipherNotAllowed(cipher.label())),
         3 => return Err(HandshakeError::Busy),
         _ => return Err(HandshakeError::BadMagic),
@@ -328,14 +380,20 @@ where
     let mut buf = vec![0u8; MAX_FRAME];
     let mut pbuf = vec![0u8; MAX_FRAME];
 
-    // -> e
-    let n = hs.write_message(&[], &mut buf)?;
+    // -> e (+ ML-KEM encapsulation key)
+    let (kem_dk, kem_ek) = MlKem768::generate_keypair();
+    let n = hs.write_message(&kem_ek.to_bytes(), &mut buf)?;
     write_hs_frame(stream, &buf[..n]).await?;
-    // <- e, ee, s, es (+ responder payload)
+    // <- e, ee, s, es (+ ML-KEM ciphertext, responder payload)
     let msg = read_hs_frame(stream).await?;
     let n = hs.read_message(&msg, &mut pbuf)?;
-    let remote_payload = pbuf[..n].to_vec();
-    // -> s, se (+ our payload)
+    if n < KEM_CT_LEN {
+        return Err(HandshakeError::BadPayload);
+    }
+    let secret = kem_dk.decapsulate_slice(&pbuf[..KEM_CT_LEN]).map_err(|_| HandshakeError::BadPayload)?;
+    hs.set_psk(KEM_PSK_AT, &secret)?;
+    let remote_payload = pbuf[KEM_CT_LEN..n].to_vec();
+    // -> s, se, psk (+ our payload)
     if payload.len() > MAX_PLAINTEXT - 64 {
         return Err(HandshakeError::BadPayload);
     }
@@ -379,14 +437,15 @@ where
         return Err(HandshakeError::BadMagic);
     }
     if pre[4] != WIRE_VERSION {
-        let _ = stream.write_all(&[PrefaceStatus::BadVersion as u8]).await;
-        return Err(HandshakeError::BadVersion);
+        let _ = stream.write_all(&[PrefaceStatus::BadVersion as u8, WIRE_VERSION]).await;
+        return Err(HandshakeError::OtherVersion(OtherVersion::of(pre[4])));
     }
     let (cipher, purpose) = match (Cipher::from_wire(pre[5]), Purpose::from_wire(pre[6])) {
         (Some(c), Some(p)) => (c, p),
         _ => {
-            let _ = stream.write_all(&[PrefaceStatus::BadVersion as u8]).await;
-            return Err(HandshakeError::BadVersion);
+            // A cipher or purpose we don't know: the other side is newer.
+            let _ = stream.write_all(&[PrefaceStatus::BadVersion as u8, WIRE_VERSION]).await;
+            return Err(HandshakeError::OtherVersion(OtherVersion::Newer));
         }
     };
     if !allowed(cipher, purpose) {
@@ -403,17 +462,26 @@ where
     let mut buf = vec![0u8; MAX_FRAME];
     let mut pbuf = vec![0u8; MAX_FRAME];
 
-    // <- e
+    // <- e (+ ML-KEM encapsulation key)
     let msg = read_hs_frame(stream).await?;
-    hs.read_message(&msg, &mut pbuf)?;
-    // -> e, ee, s, es (+ our payload)
-    let payload = payload_for(purpose);
-    if payload.len() > MAX_PLAINTEXT - 128 {
+    let n = hs.read_message(&msg, &mut pbuf)?;
+    if n != KEM_KEY_LEN {
         return Err(HandshakeError::BadPayload);
     }
-    let n = hs.write_message(&payload, &mut buf)?;
+    let kem_ek = <MlKem768 as Kem>::EncapsulationKey::new_from_slice(&pbuf[..n]).map_err(|_| HandshakeError::BadPayload)?;
+    let (kem_ct, secret) = kem_ek.encapsulate();
+    hs.set_psk(KEM_PSK_AT, &secret)?;
+    // -> e, ee, s, es (+ ML-KEM ciphertext, our payload)
+    let payload = payload_for(purpose);
+    if payload.len() > MAX_PLAINTEXT - 128 - KEM_CT_LEN {
+        return Err(HandshakeError::BadPayload);
+    }
+    let mut out = Vec::with_capacity(KEM_CT_LEN + payload.len());
+    out.extend_from_slice(&kem_ct);
+    out.extend_from_slice(&payload);
+    let n = hs.write_message(&out, &mut buf)?;
     write_hs_frame(stream, &buf[..n]).await?;
-    // <- s, se (+ initiator payload)
+    // <- s, se, psk (+ initiator payload)
     let msg = read_hs_frame(stream).await?;
     let n = hs.read_message(&msg, &mut pbuf)?;
     let remote_payload = pbuf[..n].to_vec();

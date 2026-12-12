@@ -453,6 +453,7 @@ impl Engine {
     }
 
     async fn run(mut self, mut rx: Receivers) {
+        self.reload_configs();
         let mut tick = tokio::time::interval(Duration::from_millis(100));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {

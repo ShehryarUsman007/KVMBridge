@@ -165,7 +165,6 @@ let snap: Snapshot = {
       ],
       controller: me,
       file: "~/.config/kvmbridge/configs/Desk.kvmb",
-      includes_me: true,
     },
     {
       id: "aaaaaaaa-0000-4000-8000-000000000002",
@@ -179,7 +178,6 @@ let snap: Snapshot = {
       ],
       controller: office,
       file: "~/.config/kvmbridge/configs/Office.kvmb",
-      includes_me: true,
     },
   ],
   configs_dir: "~/.config/kvmbridge/configs",
@@ -259,7 +257,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
       update((s) => {
         const id = (args.id as string | null) ?? crypto.randomUUID();
         const members = s.layout.slots.map((x) => ({ id: x.device, name: x.name, paired: true }));
-        const c = { id, name: String(args.name), saved_ms: Date.now(), saved_by: s.me.name, members, controller: s.layout.controller, file: `${s.configs_dir}/${args.name}.kvmb`, includes_me: true };
+        const c = { id, name: String(args.name), saved_ms: Date.now(), saved_by: s.me.name, members, controller: s.layout.controller, file: `${s.configs_dir}/${args.name}.kvmb` };
         const configs = [...s.configs.filter((x) => x.id !== id), c].sort((a, b) => a.name.localeCompare(b.name));
         return { ...s, configs, current_config: { id, name: c.name, modified: false } };
       });

@@ -894,10 +894,13 @@ impl Engine {
         if l.contains(me) {
             self.adopt_layout(l, Some(from));
         } else if self.st.layout.contains(from) && l.contains(from) {
-            // `from` moved to a setup without us: drop it from ours.
+            // `from` moved to a setup without us (or took us off it): the
+            // computers of that setup leave ours.
             tracing::info!("{from:?} left this arrangement");
             let mut mine = self.st.layout.clone();
-            mine.remove(from);
+            for s in &l.slots {
+                mine.remove(s.device);
+            }
             mine.rev = l.rev.max(self.st.layout.rev) + 1;
             mine.author = me;
             self.adopt_layout(mine.normalized(), None);

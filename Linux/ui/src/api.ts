@@ -175,7 +175,6 @@ export interface ConfigView {
   members: { id: DeviceId; name: string; paired: boolean }[];
   controller: DeviceId | null;
   file: string;
-  includes_me: boolean;
 }
 
 export interface Snapshot {

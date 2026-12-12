@@ -91,8 +91,8 @@ computer on any of them unpairs it from all of them.
 
 **Configs** keeps named setups: the arrangement, the controlling computer,
 encryption and the shared settings. **Save current setup…** stores it on
-every paired computer, and **Load** makes it the current setup on all of its
-computers. The top bar shows which config is in use. Configs are `.kvmb`
+every computer in it (a computer it leaves out keeps no copy), and **Load**
+makes it the current setup on all of its computers. The top bar shows which config is in use. Configs are `.kvmb`
 files in the `configs` folder next to the settings; the page shows where.
 
 ### Sleep
@@ -124,9 +124,12 @@ firewall is the usual cause: see the README for its system.
 
 ## Security
 
-* Connections use the Noise XX handshake (X25519, BLAKE2s) with AES-256-GCM
-  or ChaCha20-Poly1305. The 6-digit pairing code is derived from the
-  handshake, so matching codes mean nobody is in between.
+* Connections use the Noise XX handshake with AES-256-GCM or
+  ChaCha20-Poly1305 and BLAKE2s. The keys come from both X25519 and
+  ML-KEM-768 (the post-quantum standard, FIPS 203), so recorded traffic
+  stays private even from a future quantum computer. The 6-digit pairing
+  code is derived from the handshake, so matching codes mean nobody is in
+  between.
 * Only paired computers can control a computer, read its clipboard or send
   it files. Received files go to `Downloads/KVMBridge` (configurable).
 

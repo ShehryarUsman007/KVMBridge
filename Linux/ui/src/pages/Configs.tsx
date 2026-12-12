@@ -147,8 +147,7 @@ export function ConfigsPage() {
                       {c.saved_by ? ` on ${c.saved_by}` : ""}
                     </span>
                   </div>
-                  {!c.includes_me && <div className="meta warn-text">This config doesn't include this computer.</div>}
-                  {c.includes_me && unpaired.length > 0 && (
+                  {unpaired.length > 0 && (
                     <div className="meta warn-text">
                       Not paired any more: {unpaired.map((m) => m.name).join(", ")}. Loading it leaves {unpaired.length === 1 ? "it" : "them"} out.
                     </div>
@@ -158,9 +157,8 @@ export function ConfigsPage() {
                   {!inUse && (
                     <button
                       className="btn"
-                      disabled={!c.includes_me}
                       onClick={() => run(api.loadConfig(c.id), `Loaded "${c.name}"`)}
-                      title={c.includes_me ? "Use this setup on all of its computers" : "This config doesn't include this computer"}
+                      title="Use this setup on all of its computers"
                     >
                       Load
                     </button>

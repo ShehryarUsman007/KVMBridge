@@ -59,7 +59,6 @@ pub struct ConfigView {
     pub members: Vec<ConfigMemberView>,
     pub controller: Option<DeviceId>,
     pub file: String,
-    pub includes_me: bool,
 }
 
 /// The saved config the current setup comes from.
